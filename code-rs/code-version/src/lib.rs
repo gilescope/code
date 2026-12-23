@@ -144,15 +144,22 @@ pub fn wire_compatible_version() -> &'static str {
     wire_compatible_version_for(CODE_VERSION, min_wire_compat_version())
 }
 
+/// Newest client version required by any model in the bundled catalog.
+pub fn catalog_client_version() -> &'static str {
+    MODEL_MINIMUM_CLIENT_VERSIONS
+        .values()
+        .fold(wire_compatible_version(), |max, version| max_semver(max, version))
+}
+
+/// Bundled models all get the catalog version, as in codex-rs: the backend rejects some of
+/// them (e.g. gpt-6.1-sol) at their own published `minimal_client_version`.
 pub fn wire_compatible_version_for_model(model: &str) -> String {
     let canonical_model = model.rsplit('/').next().unwrap_or(model).trim();
-    let Some(required_version) = MODEL_MINIMUM_CLIENT_VERSIONS
-        .get(&canonical_model.to_ascii_lowercase())
-    else {
-        return wire_compatible_version().to_string();
-    };
-
-    max_semver(wire_compatible_version(), required_version).to_string()
+    if MODEL_MINIMUM_CLIENT_VERSIONS.contains_key(&canonical_model.to_ascii_lowercase()) {
+        catalog_client_version().to_string()
+    } else {
+        wire_compatible_version().to_string()
+    }
 }
 
 #[cfg(test)]
@@ -236,8 +243,18 @@ mod tests {
     }
 
     #[test]
-    fn wire_compatible_version_for_model_raises_for_gpt_5_5() {
-        assert_eq!(wire_compatible_version_for_model("gpt-5.5"), "0.124.0");
+    fn wire_compatible_version_for_model_uses_catalog_version_for_bundled_models() {
+        for model in ["gpt-5.5", "gpt-6.1-sol", "openai/gpt-6.3-astra"] {
+            assert_eq!(wire_compatible_version_for_model(model), "0.177.0", "{model}");
+        }
+    }
+
+    #[test]
+    fn catalog_client_version_covers_every_bundled_model() {
+        let catalog = parse_semver_triplet(catalog_client_version());
+        for version in MODEL_MINIMUM_CLIENT_VERSIONS.values() {
+            assert!(catalog >= parse_semver_triplet(version), "{version}");
+        }
     }
 
     #[test]

@@ -46,7 +46,9 @@ static UPSTREAM_MODELS: Lazy<Vec<ModelInfo>> = Lazy::new(|| {
     .unwrap_or_else(|err| panic!("failed to parse upstream models.json: {err}"))
 });
 
-fn parse_upstream_models(raw_catalog: &str) -> serde_json::Result<Vec<ModelInfo>> {
+/// Parses a bundled or live `/models` catalog. The backend sends the reasoning-summary flag
+/// under both its old and new names, which serde would reject as a duplicate field.
+pub(crate) fn parse_upstream_models(raw_catalog: &str) -> serde_json::Result<Vec<ModelInfo>> {
     let mut catalog: serde_json::Value = serde_json::from_str(raw_catalog)?;
     normalize_reasoning_summary_field_names(&mut catalog);
     serde_json::from_value::<ModelsResponse>(catalog).map(|response| response.models)

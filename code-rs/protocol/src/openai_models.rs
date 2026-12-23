@@ -343,6 +343,20 @@ where
     Ok(serde_json::from_value(serde_json::Value::String(value)).ok())
 }
 
+/// Skips modalities this client doesn't know, so one new value can't fail the whole catalog.
+fn deserialize_known_input_modalities<'de, D>(
+    deserializer: D,
+) -> Result<Vec<InputModality>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, TS, JsonSchema)]
 pub struct TruncationPolicyConfig {
     pub mode: TruncationMode,
@@ -447,7 +461,10 @@ pub struct ModelInfo {
     pub effective_context_window_percent: i64,
     pub experimental_supported_tools: Vec<String>,
     /// Input modalities accepted by the backend for this model.
-    #[serde(default = "default_input_modalities")]
+    #[serde(
+        default = "default_input_modalities",
+        deserialize_with = "deserialize_known_input_modalities"
+    )]
     pub input_modalities: Vec<InputModality>,
     #[serde(default)]
     pub supports_search_tool: bool,
@@ -1148,6 +1165,19 @@ mod tests {
             .as_object()
             .expect("model info should be an object");
         assert!(!object.contains_key("tool_mode"));
+    }
+
+    #[test]
+    fn model_info_skips_unknown_input_modalities() {
+        let mut value = serde_json::to_value(test_model(None)).expect("serialize test model");
+        value["input_modalities"] = serde_json::json!(["text", "future_modality", "image"]);
+
+        let model = serde_json::from_value::<ModelInfo>(value).expect("deserialize model info");
+
+        assert_eq!(
+            model.input_modalities,
+            vec![InputModality::Text, InputModality::Image]
+        );
     }
 
     #[test]

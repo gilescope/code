@@ -9,7 +9,6 @@ use code_protocol::config_types::Personality as ProtocolPersonality;
 use code_protocol::openai_models::ApplyPatchToolType as ProtocolApplyPatchToolType;
 use code_protocol::openai_models::InputModality;
 use code_protocol::openai_models::ModelInfo;
-use code_protocol::openai_models::ModelsResponse;
 use code_protocol::openai_models::ReasoningEffort as ProtocolReasoningEffort;
 use code_protocol::openai_models::TruncationMode as ProtocolTruncationMode;
 use code_protocol::openai_models::WebSearchToolType;
@@ -21,7 +20,7 @@ use tokio::sync::RwLock;
 use crate::auth::AuthManager;
 use crate::config_types::Personality as ConfigPersonality;
 use crate::config_types::ReasoningSummary as ConfigReasoningSummary;
-use crate::model_family::{derive_default_model_family, find_family_for_model, ModelFamily};
+use crate::model_family::{derive_default_model_family, find_family_for_model, parse_upstream_models, ModelFamily};
 use crate::model_provider_info::ModelProviderInfo;
 use crate::tool_apply_patch::ApplyPatchToolType;
 use crate::CodexAuth;
@@ -271,7 +270,7 @@ impl RemoteModelsManager {
             }
         };
 
-        let parsed = match serde_json::from_str::<ModelsResponse>(&body) {
+        let parsed = match parse_upstream_models(&body) {
             Ok(parsed) => parsed,
             Err(err) => {
                 tracing::debug!("remote /models response parse failed: {err}");
@@ -290,7 +289,7 @@ impl RemoteModelsManager {
             if state.identity != identity {
                 return;
             }
-            state.models = parsed.models;
+            state.models = parsed;
             state.etag = etag.clone();
             state.fetched_at = Some(fetched_at);
         }
@@ -690,7 +689,8 @@ fn map_truncation_policy(
     }
 }
 
-/// Build a client version string that remains wire-compatible with hosted models.
+/// `/models` omits models newer than the client version, so advertise the newest
+/// version the bundled catalog covers rather than the per-request baseline.
 fn format_client_version_to_whole() -> String {
-    code_version::wire_compatible_version().to_string()
+    code_version::catalog_client_version().to_string()
 }

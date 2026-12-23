@@ -118,7 +118,7 @@ async fn refresh_remote_models_uses_cache_when_fresh() {
     let client_version = query_param(request_url, "client_version").expect("client_version query param");
     assert_eq!(
         client_version,
-        code_version::wire_compatible_version(),
+        code_version::catalog_client_version(),
         "expected client_version query param in {request_url}"
     );
 
@@ -161,6 +161,38 @@ async fn remote_model_cache_is_not_reused_by_another_provider() {
         code_home.path().to_path_buf(),
     );
     assert!(second.remote_models_snapshot().await.is_empty());
+}
+
+#[tokio::test]
+async fn refresh_remote_models_accepts_both_reasoning_summary_field_names() {
+    if skip_if_no_network() {
+        return;
+    }
+
+    let mut body = serde_json::to_value(ModelsResponse {
+        models: vec![remote_model("renamed", "Renamed", 1)],
+    })
+    .expect("serialize models");
+    body["models"][0]["supports_reasoning_summary_parameter"] = serde_json::Value::Bool(false);
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&body))
+        .mount(&server)
+        .await;
+
+    let code_home = tempdir().expect("temp dir");
+    let manager = RemoteModelsManager::new(
+        auth_manager_chatgpt(),
+        provider_for(server.uri()),
+        code_home.path().to_path_buf(),
+    );
+    manager.refresh_remote_models().await;
+
+    let models = manager.remote_models_snapshot().await;
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].slug, "renamed");
 }
 
 #[tokio::test]
